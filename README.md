@@ -11,7 +11,7 @@
 ### 1. 1000亿分之一 - 自动开卡助手 (`100bcards-helper`)
 
 - **适用网站**：`https://100bcards.com/*`
-- **当前版本**：`1.6.0`
+- **当前版本**：`1.6.1`
 - **一键安装（jsDelivr CDN）**：[点击安装 100bcards-helper.user.js](https://cdn.jsdelivr.net/gh/EvenSix66/tampermonkey-scripts@main/scripts/100bcards-helper/100bcards-helper.user.js)
 
 #### 主要功能

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1000亿分之一 - 自动开卡助手（内存优化 + 数据层图鉴搜索 + 存档导入导出）
 // @namespace    https://github.com/EvenSix66/tampermonkey-scripts
-// @version      1.6.0
+// @version      1.6.1
 // @description  纯模拟UI点击自动领包/开宝箱/极速开卡，统计SR/SSR/UR数量，支持存档导入导出、数据层图鉴跨页搜索（零模拟翻页），并内置空闲引擎回收与定时安全刷新防内存增长
 // @author       EvenSix66
 // @match        https://100bcards.com/*
@@ -35,10 +35,12 @@
 
   const state = {
     ...CONFIG,
-    claimedCount: 0,
-    openedCount: 0,
-    chestCount: 0,
-    highCounts: { SR: 0, SSR: 0, UR: 0 },
+    sessionOpened: 0,      // 仅用于控制 autoReload 刷新阈值，不用于面板展示
+    claimedCount: 0,       // 累计总领包数
+    openedCount: 0,        // 累计总开卡数
+    chestCount: 0,         // 累计已开宝箱数
+    highCounts: { SR: 0, SSR: 0, UR: 0 }, // 图鉴中各高等级卡片总数
+    totalsInitialized: false,
     lastCardSig: '',
     cooldownUntil: 0,
     leftBinderAt: 0,
@@ -427,7 +429,46 @@
     reader.readAsText(file, 'utf-8');
   }
 
-  // ---------- 纯 DOM 读取当前展示卡片的稀有度并去重计数 ----------
+  // ---------- 总统计同步（从存档只读计算真实总数字） ----------
+  function syncBasicTotalsFromSave() {
+    const saveData = readSaveSnapshot();
+    const keysLen = Array.isArray(saveData.keys) ? saveData.keys.length : 0;
+    const lv = Number(saveData?.level?.lv) || 1;
+    const chestsLeft = Number(saveData?.chests) || 0;
+    state.claimedCount = Number(saveData?.trophy?.n?.market) || 0;
+    state.chestCount = Math.max(0, lv - 1 - chestsLeft);
+    state.openedCount = Math.max(Number(saveData?.draws) || 0, keysLen);
+  }
+
+  function initHighCountsFromSave() {
+    if (state.totalsInitialized) return;
+    try {
+      const saveData = readSaveSnapshot();
+      const keys = Array.isArray(saveData.keys) ? saveData.keys : [];
+      const counts = { SR: 0, SSR: 0, UR: 0 };
+      if (keys.length > 0) {
+        const hadEngine = Boolean(dataEngine);
+        const eng = getDataEngine();
+        for (let i = 0; i < keys.length; i++) {
+          const entry = resolvePersonIndex(eng, keys[i], saveData.nameOverrides);
+          if (entry.tier === 4) counts.UR++;
+          else if (entry.tier === 3) counts.SSR++;
+          else if (entry.tier === 2) counts.SR++;
+        }
+        // 初始化基线完成后，若不在图鉴页立即释放引擎，不增加常驻内存
+        if (!hadEngine && (document.body?.dataset?.screen || 'home') !== 'binder') {
+          releaseDataEngine();
+        }
+      }
+      state.highCounts = counts;
+      state.totalsInitialized = true;
+      updateUI();
+    } catch {
+      // 主脚本尚未就绪时延后到下一拍重试
+    }
+  }
+
+  // ---------- 纯 DOM 读取当前展示卡片的稀有度并增量更新总数 ----------
   function recordCurrentCardRarity() {
     const card = byId('personCard');
     if (!card) return;
@@ -438,7 +479,7 @@
     if (!sig || sig === '|' || sig === state.lastCardSig) return;
 
     state.lastCardSig = sig;
-    if (!gradeEl) return;
+    if (!gradeEl || !state.totalsInitialized) return;
     if (gradeEl.classList.contains('UR')) state.highCounts.UR++;
     else if (gradeEl.classList.contains('SSR')) state.highCounts.SSR++;
     else if (gradeEl.classList.contains('SR')) state.highCounts.SR++;
@@ -534,14 +575,22 @@
         box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
         user-select: none;
       }
+      #auto100b-panel.collapsed {
+        width: auto;
+        min-width: 132px;
+        padding: 8px 10px;
+      }
       #auto100b-panel.collapsed .a100-body { display: none; }
       #auto100b-panel .a100-head {
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 6px;
+        gap: 8px;
         font-weight: 600;
+        cursor: grab;
+        touch-action: none;
       }
+      #auto100b-panel.dragging .a100-head { cursor: grabbing; }
       #auto100b-panel .a100-dot {
         display: inline-block;
         width: 8px;
@@ -668,7 +717,7 @@
           <span>宝箱 <b id="a100-chest">0</b></span>
           <span>开卡 <b id="a100-opened">0</b></span>
         </div>
-        <div class="a100-high" title="本次运行统计的高等级卡片数量">
+        <div class="a100-high" title="图鉴中各高等级卡片总数">
           <span class="a100-sr">SR <b id="a100-sr">0</b></span>
           <span class="a100-ssr">SSR <b id="a100-ssr">0</b></span>
           <span class="a100-ur">UR <b id="a100-ur">0</b></span>
@@ -693,7 +742,19 @@
     document.body.appendChild(panel);
 
     // 严格从 state 同步所有控件初始值
+    const minBtn = panel.querySelector('.a100-min');
+    const clampPanelPos = () => {
+      const rect = panel.getBoundingClientRect();
+      const maxX = Math.max(0, window.innerWidth - rect.width);
+      const maxY = Math.max(0, window.innerHeight - rect.height);
+      const x = Math.min(Math.max(0, rect.left), maxX);
+      const y = Math.min(Math.max(0, rect.top), maxY);
+      panel.style.left = `${x}px`;
+      panel.style.top = `${y}px`;
+    };
+
     panel.classList.toggle('collapsed', Boolean(state.collapsed));
+    minBtn.textContent = state.collapsed ? '+' : '–';
     byId('a100-fast').checked = Boolean(state.fastMode);
     byId('a100-market').checked = Boolean(state.autoMarket);
     byId('a100-auto-chest').checked = Boolean(state.autoChest);
@@ -703,10 +764,46 @@
     document.body.classList.toggle('a100-fast', Boolean(state.fastMode));
     updateUI();
 
-    panel.querySelector('.a100-min').addEventListener('click', () => {
+    minBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
       state.collapsed = !state.collapsed;
       panel.classList.toggle('collapsed', state.collapsed);
+      minBtn.textContent = state.collapsed ? '+' : '–';
+      clampPanelPos();
     });
+
+    // 标题栏拖动（展开态与缩小折叠态均可自由拖动）
+    const head = panel.querySelector('.a100-head');
+    let dragState = null;
+    head.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.target.closest('.a100-min')) return;
+      const rect = panel.getBoundingClientRect();
+      dragState = {
+        id: e.pointerId,
+        offsetX: e.clientX - rect.left,
+        offsetY: e.clientY - rect.top,
+      };
+      panel.classList.add('dragging');
+      try { head.setPointerCapture(e.pointerId); } catch {}
+    });
+    head.addEventListener('pointermove', (e) => {
+      if (!dragState || e.pointerId !== dragState.id) return;
+      const rect = panel.getBoundingClientRect();
+      const maxX = Math.max(0, window.innerWidth - rect.width);
+      const maxY = Math.max(0, window.innerHeight - rect.height);
+      const x = Math.min(Math.max(0, e.clientX - dragState.offsetX), maxX);
+      const y = Math.min(Math.max(0, e.clientY - dragState.offsetY), maxY);
+      panel.style.left = `${x}px`;
+      panel.style.top = `${y}px`;
+    });
+    const endDrag = (e) => {
+      if (!dragState || e.pointerId !== dragState.id) return;
+      dragState = null;
+      panel.classList.remove('dragging');
+    };
+    head.addEventListener('pointerup', endDrag);
+    head.addEventListener('pointercancel', endDrag);
+    window.addEventListener('resize', clampPanelPos);
     byId('a100-fast').addEventListener('change', (e) => {
       state.fastMode = e.target.checked;
       document.body.classList.toggle('a100-fast', state.fastMode);
@@ -740,6 +837,7 @@
 
   function updateUI(statusText) {
     if (statusText) state.status = statusText;
+    syncBasicTotalsFromSave();
     const panel = byId('auto100b-panel');
     if (!panel) return;
     panel.classList.toggle('paused', !state.running);
@@ -781,6 +879,7 @@
     if (!document.body) return;
     mountPanel();
     mountBinderSearch();
+    initHighCountsFromSave();
 
     const screen = document.body.dataset.screen || 'home';
     maintainMemory(screen);
@@ -842,7 +941,7 @@
 
       if (ready) {
         againBtn.click();
-        state.openedCount++;
+        state.sessionOpened++;
         updateUI('翻看下一张 / 返回开包');
         wait(fast ? 110 : 600);
       }
@@ -864,7 +963,6 @@
 
       if (claimBtn) {
         claimBtn.click();
-        state.claimedCount++;
         updateUI('正在市场领取卡包...');
         wait(fast ? 160 : 450);
         return;
@@ -893,7 +991,7 @@
       }
 
       // 6.0 长期挂机定时安全刷新：仅在主页空闲时触发，彻底清零原游戏累积内存与显存
-      if (state.autoReload && CONFIG.reloadEveryCards > 0 && state.openedCount >= CONFIG.reloadEveryCards) {
+      if (state.autoReload && CONFIG.reloadEveryCards > 0 && state.sessionOpened >= CONFIG.reloadEveryCards) {
         updateUI('达到阈值，安全刷新释放内存...');
         state.running = false;
         releaseDataEngine();
@@ -924,7 +1022,6 @@
         Number(chestBadge.textContent) > 0
       ) {
         chest.click();
-        state.chestCount++;
         updateUI('开启升级宝箱...');
         wait(fast ? 260 : 1800);
         return;
