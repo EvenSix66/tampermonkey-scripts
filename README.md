@@ -22,6 +22,13 @@
 - **一键导出 / 导入存档**：将浏览器 `localStorage` 存档导出为 `.json` 备份或一键恢复。
 - **长期挂机内存优化**：轻量索引缓存、离开图鉴 60 秒自动释放数据引擎，以及可选的每开 500 卡主页空闲安全刷新机制。
 
+### 2. 1000亿分之一 - 商城 6 格随机卡位漏领补领助手 (`100bcards-catchup`)
+
+- **适用网站**：`https://100bcards.com/*`
+- **当前版本**：`1.0.0`
+- **一键安装（jsDelivr CDN）**：[点击安装 100bcards-catchup.user.js](https://cdn.jsdelivr.net/gh/EvenSix66/tampermonkey-scripts@main/scripts/100bcards-catchup/100bcards-catchup.user.js)
+- **功能说明**：在页面加载前捕获最近一次 `market.slot`（15 分钟货架时间片），统计离线期间漏领的 6 格随机卡位数量，在商城最底部提供**一键补领**，严格按原版 `60% / 24% / 12% / 4%` 概率与 88 种货架池发放卡包。
+
 ---
 
 ## 发版与防限流说明
