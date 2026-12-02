@@ -11,10 +11,11 @@
 ### 1. 1000亿分之一 - 自动开卡助手 (`100bcards-helper`)
 
 - **适用网站**：`https://100bcards.com/*`
-- **当前版本**：`1.6.0`
+- **当前版本**：`1.6.1`
 - **一键安装（jsDelivr CDN）**：[点击安装 100bcards-helper.user.js](https://cdn.jsdelivr.net/gh/EvenSix66/tampermonkey-scripts@main/scripts/100bcards-helper/100bcards-helper.user.js)
 
 #### 主要功能
+- **面板拖动**：按住标题栏即可移动，展开和折叠时均可用，支持鼠标与触屏；自动记住位置，并在窗口尺寸变化或展开时保持在可视范围内。
 - **纯模拟 UI 挂机**：自动前往市场领取免费包与货架包、自动开启升级宝箱、自动拆包翻卡、前世/同名包自动填入预设名称（不修改任何游戏存档数据）。
 - **原生极速动画**：通过游戏内置 `prefers-reduced-motion` 通道加速动画，彻底避免卡包堆积，支持面板随时开关。
 - **高等级卡片实时统计**：面板实时统计本次挂机开出的 `SR / SSR / UR` 数量。

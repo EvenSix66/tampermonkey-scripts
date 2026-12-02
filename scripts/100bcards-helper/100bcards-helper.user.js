@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         1000亿分之一 - 自动开卡助手（内存优化 + 数据层图鉴搜索 + 存档导入导出）
 // @namespace    https://github.com/EvenSix66/tampermonkey-scripts
-// @version      1.6.0
+// @version      1.6.1
 // @description  纯模拟UI点击自动领包/开宝箱/极速开卡，统计SR/SSR/UR数量，支持存档导入导出、数据层图鉴跨页搜索（零模拟翻页），并内置空闲引擎回收与定时安全刷新防内存增长
 // @author       EvenSix66
 // @match        https://100bcards.com/*
@@ -445,6 +445,63 @@
   }
 
   // ---------- 悬浮控制面板 & 图鉴搜索栏样式 ----------
+  function enablePanelDrag(panel) {
+    const positionKey = 'a100-helper-panel-position';
+    const head = panel.querySelector('.a100-head');
+    let drag = null;
+
+    function savePosition() {
+      try {
+        const { left, top } = panel.getBoundingClientRect();
+        localStorage.setItem(positionKey, JSON.stringify({ left, top }));
+      } catch (_) { /* 禁用存储时仍可拖动 */ }
+    }
+
+    function moveTo(left, top) {
+      const rect = panel.getBoundingClientRect();
+      panel.style.left = `${Math.max(0, Math.min(left, window.innerWidth - rect.width))}px`;
+      panel.style.top = `${Math.max(0, Math.min(top, window.innerHeight - rect.height))}px`;
+    }
+
+    function keepInView() {
+      const { left, top } = panel.getBoundingClientRect();
+      moveTo(left, top);
+    }
+
+    try {
+      const saved = JSON.parse(localStorage.getItem(positionKey));
+      if (saved && Number.isFinite(saved.left) && Number.isFinite(saved.top)) {
+        moveTo(saved.left, saved.top);
+      }
+    } catch (_) { /* 无效位置使用默认值 */ }
+    keepInView();
+
+    head.addEventListener('pointerdown', (event) => {
+      if (!event.isPrimary || event.button !== 0 || event.target.closest('button')) return;
+      const rect = panel.getBoundingClientRect();
+      head.setPointerCapture(event.pointerId);
+      drag = { id: event.pointerId, x: event.clientX, y: event.clientY, left: rect.left, top: rect.top };
+      head.style.cursor = 'grabbing';
+      event.preventDefault();
+    });
+    head.addEventListener('pointermove', (event) => {
+      if (!drag || event.pointerId !== drag.id) return;
+      moveTo(drag.left + event.clientX - drag.x, drag.top + event.clientY - drag.y);
+    });
+    function finishDrag(event) {
+      if (!drag || event.pointerId !== drag.id) return;
+      drag = null;
+      head.style.cursor = '';
+      if (head.hasPointerCapture(event.pointerId)) head.releasePointerCapture(event.pointerId);
+      savePosition();
+    }
+    head.addEventListener('pointerup', finishDrag);
+    head.addEventListener('pointercancel', finishDrag);
+    head.addEventListener('lostpointercapture', finishDrag);
+    window.addEventListener('resize', keepInView);
+    return keepInView;
+  }
+
   function mountPanel() {
     if (!document.body || byId('auto100b-panel')) return;
 
@@ -536,6 +593,8 @@
       }
       #auto100b-panel.collapsed .a100-body { display: none; }
       #auto100b-panel .a100-head {
+        cursor: grab;
+        touch-action: none;
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -657,7 +716,7 @@
     const panel = document.createElement('div');
     panel.id = 'auto100b-panel';
     panel.innerHTML = `
-      <div class="a100-head">
+      <div class="a100-head" title="拖动标题栏移动面板">
         <span><i class="a100-dot"></i>自动开卡助手</span>
         <button type="button" class="a100-min" title="折叠/展开">–</button>
       </div>
@@ -694,6 +753,7 @@
 
     // 严格从 state 同步所有控件初始值
     panel.classList.toggle('collapsed', Boolean(state.collapsed));
+    const keepPanelInView = enablePanelDrag(panel);
     byId('a100-fast').checked = Boolean(state.fastMode);
     byId('a100-market').checked = Boolean(state.autoMarket);
     byId('a100-auto-chest').checked = Boolean(state.autoChest);
@@ -706,6 +766,7 @@
     panel.querySelector('.a100-min').addEventListener('click', () => {
       state.collapsed = !state.collapsed;
       panel.classList.toggle('collapsed', state.collapsed);
+      keepPanelInView();
     });
     byId('a100-fast').addEventListener('change', (e) => {
       state.fastMode = e.target.checked;
