@@ -29,6 +29,13 @@
 - **一键安装（jsDelivr CDN）**：[点击安装 100bcards-catchup.user.js](https://cdn.jsdelivr.net/gh/EvenSix66/tampermonkey-scripts@main/scripts/100bcards-catchup/100bcards-catchup.user.js)
 - **功能说明**：在页面加载前捕获最近一次 `market.slot`（15 分钟货架时间片），统计离线期间漏领的 6 格随机卡位数量，在商城最底部提供**一键补领**，严格按原版 `60% / 24% / 12% / 4%` 概率与 88 种货架池发放卡包。
 
+### 3. 1000亿分之一 - 中国历史名人全时期一键收录 (`100bcards-cn-famous`)
+
+- **适用网站**：`https://100bcards.com/*`
+- **当前版本**：`1.0.0`
+- **一键安装（jsDelivr CDN）**：[点击安装 100bcards-cn-famous.user.js](https://cdn.jsdelivr.net/gh/EvenSix66/tampermonkey-scripts@main/scripts/100bcards-cn-famous/100bcards-cn-famous.user.js)
+- **功能说明**：在图鉴页添加一键按钮，动态调用游戏只读数据层提取全部 **173 位中国历史名人** 的 **323 个独立人生时期**，作为自己开卡获得写入图鉴（不记入 `gifted`，支持正常分享）。
+
 ---
 
 ## 发版与防限流说明
